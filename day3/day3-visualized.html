@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Day 3 — Foggy Forest: how day3.hs works</title>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #171d24; --ink: #d9dee4; --muted: #8b96a3;
+    --line: #2a333d; --tree: #3fb66b; --ground: #1e252d;
+    --anchor: #f2c14e; --v2: #4ea1f2; --v1: #f2884e; --diag: #b07cf2;
+    --hit: #3fb66b; --miss: #e5534b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 1.7rem; margin: 0 0 4px; }
+  h2 { font-size: 1.25rem; margin: 48px 0 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.02rem; margin: 22px 0 6px; color: var(--ink); }
+  p, li { color: var(--ink); }
+  .muted { color: var(--muted); }
+  code, pre { font-family: ui-monospace, "JetBrains Mono", Menlo, monospace; font-size: 0.88em; }
+  code { background: #222a33; padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+        padding: 12px 14px; overflow-x: auto; line-height: 1.45; }
+  pre .hl { background: #2b3a4a; display: inline-block; width: 100%; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 14px 0; }
+  .row { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+  .row > * { flex: 1 1 280px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; margin-bottom: 10px; }
+  .controls label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.92rem; }
+  input[type=range] { width: 160px; }
+  select, button { background: #222a33; color: var(--ink); border: 1px solid var(--line);
+                   border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 0.92rem; cursor: pointer; }
+  button:hover, select:hover { border-color: var(--muted); }
+  .val { font-family: ui-monospace, monospace; color: var(--ink); min-width: 2ch; display: inline-block; }
+  svg { display: block; max-width: 100%; height: auto; }
+  svg text { font-family: ui-monospace, monospace; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.88rem; color: var(--muted); margin-top: 8px; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+  table.t { border-collapse: collapse; font-size: 0.9rem; }
+  table.t td, table.t th { border-bottom: 1px solid var(--line); padding: 4px 10px; text-align: right; font-family: ui-monospace, monospace; }
+  table.t th { color: var(--muted); font-weight: 500; }
+  .ok { color: var(--hit); } .bad { color: var(--miss); }
+  .smalls { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+  .smalls figure { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .smalls figcaption { font-size: 0.82rem; color: var(--muted); text-align: center; margin-top: 4px; font-family: ui-monospace, monospace; }
+  .callout { border-left: 3px solid var(--anchor); padding: 6px 14px; background: #1b2128; border-radius: 0 8px 8px 0; margin: 14px 0; }
+  .pill { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 0.82rem; font-family: ui-monospace, monospace; }
+  #candList { max-height: 260px; overflow-y: auto; font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Day 3 — Foggy Forest</h1>
+<p class="muted">A visual walkthrough of <code>day3.hs</code>: counting every square (any rotation) whose four corners are trees.</p>
+
+<div class="callout">
+  <b>The whole idea in one sentence:</b> pick each tree as the <span style="color:var(--anchor)">top-most corner</span> of a square,
+  enumerate every possible side vector <code>(rot, l−rot)</code>, compute the other three corners, and count the candidates where all three are trees too.
+</div>
+
+<!-- ============================================================ -->
+<h2>1. Parsing: <code>treeLocs</code> turns the map into a set of coordinates</h2>
+<p>
+  <code>treeLocs</code> walks the rows (<code>go</code>, tracking <code>row</code>) and within each row the characters
+  (<code>go2</code>, tracking <code>col</code>), inserting <code>(row, col)</code> for every <code>#</code>.
+  Coordinates are <b>(row, col)</b>: row grows <i>downward</i>, col grows <i>rightward</i>.
+  Storing them in a <code>Set</code> makes the later “is there a tree here?” check an <code>O(log n)</code> <code>M.member</code> lookup,
+  and coordinates outside the grid are simply never members — so no bounds checks are needed.
+</p>
+<div class="panel row">
+  <div><svg id="parseGrid"></svg></div>
+  <div>
+    <div class="muted" style="font-size:.9rem;margin-bottom:6px">M.Set Loc (sample5)</div>
+    <pre id="parseSet" style="margin:0"></pre>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2>2. Part 1 as a warm-up: axis-aligned squares</h2>
+<p>
+  <code>part1</code> pins a tree at <code>(r,c)</code> and, for each side length <code>l</code>, proposes the other three corners
+  <code>(r+l,c)</code>, <code>(r,c+l)</code>, <code>(r+l,c+l)</code>. The anchor is always the top-left corner, so each square is counted once.
+</p>
+<pre>part1 nrows ncols r c =
+  [[(r+l,c),(r,c+l),(r+l,c+l)] | l &lt;- take (min ncols nrows) [1,2..]]</pre>
+<div class="smalls" id="p1smalls"></div>
+<p class="muted">This is exactly the <code>rot = 0</code> slice of <code>part2</code> below, which is why <code>findSqrs</code> only needs <code>part2</code>.</p>
+
+<!-- ============================================================ -->
+<h2>3. Part 2: the candidate generator</h2>
+<pre>part2 nrows ncols r c =
+  [[(r+(l-rot),c-rot),(r+rot,c+(l-rot)),(r+l,c+(l-2*rot))]
+    | l &lt;- take (ncols + nrows) [1,2..]
+    , rot &lt;- take l [0,1..] ]</pre>
+<p>Drag the sliders. The anchor <span style="color:var(--anchor)">P0 = (r,c)</span> stays fixed; the three proposed corners move.</p>
+
+<div class="panel">
+  <div class="controls">
+    <label>l <input type="range" id="gl" min="1" max="7" value="4"><span class="val" id="glv"></span></label>
+    <label>rot <input type="range" id="grot" min="0" max="3" value="1"><span class="val" id="grotv"></span></label>
+    <span class="muted" style="font-size:.88rem">rot ranges over <code>0 … l−1</code> (<code>take l [0,1..]</code>)</span>
+  </div>
+  <div class="row">
+    <div><svg id="genSvg"></svg></div>
+    <div>
+      <table class="t" id="genTable"></table>
+      <div class="legend">
+        <span><span class="sw" style="background:var(--v2)"></span>side <b>u</b> = (rot, l−rot)</span>
+        <span><span class="sw" style="background:var(--v1)"></span>side <b>w</b> = (l−rot, −rot)</span>
+        <span><span class="sw" style="background:var(--diag)"></span>diagonal u+w</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2>4. Why the “rotation” trick works</h2>
+<p>
+  The comment in the code says <i>“I don't entirely understand why rotation in a 2d grid behaves like that”</i>. Here's the geometry.
+  Write the code's three corners as offsets from the anchor:
+</p>
+<pre>P2 − P0 = (rot,     l−rot)        = u          ← one side
+P1 − P0 = (l−rot,   −rot)         = w          ← the other side
+P3 − P0 = (l,       l−2·rot)      = u + w      ← the diagonal</pre>
+
+<h3>4a. Rotating a grid vector by 90° just swaps and negates</h3>
+<p>
+  On a grid, rotating a vector <code>(a, b)</code> by 90° gives <code>(b, −a)</code>. That is exactly how <b>w</b> relates to <b>u</b>:
+  with <code>a = rot</code>, <code>b = l−rot</code>, we get <code>w = (l−rot, −rot)</code>. So <b>u</b> and <b>w</b> are always
+  perpendicular and the same length, and <code>P0, P2, P3, P1</code> is always a genuine square. The fourth corner is
+  <code>P0 + u + w</code> — that's why the diagonal looks “wacky”: it is a <i>sum</i> of two vectors, so its second coordinate
+  <code>(l−rot) + (−rot) = l − 2·rot</code> moves twice as fast as the others.
+</p>
+
+<h3>4b. <code>l</code> is the Manhattan length of a side, <code>rot</code> sweeps its direction</h3>
+<p>
+  <code>|rot| + |l−rot| = l</code>, so <code>l</code> is the taxicab length of each side (that's why the “adjacent” corners keep the same
+  Manhattan distance from the anchor). As <code>rot</code> goes <code>0 → l−1</code>, the side <b>u</b> swings from pointing straight right
+  toward pointing down, walking through every lattice direction in that quarter-turn. Every integer vector is <code>(a,b)</code> with some
+  <code>l = a+b</code>, so every possible tilted square is reached. Below: all <code>l = 4</code> candidates.
+</p>
+<div class="smalls" id="fan"></div>
+
+<h3>4c. Why <code>rot</code> stops at <code>l−1</code> (no double counting)</h3>
+<p>
+  If <code>rot</code> were allowed to reach <code>l</code>, <b>u</b> would be <code>(l, 0)</code> (straight down) — the same square as
+  <code>rot = 0</code>, just anchored at a different corner. More generally: in every square, exactly one corner is the
+  <b>top-most</b> one (left-most if two tie), and only from that corner does the outgoing side point into the
+  “down ≥ 0, right ≥ 1” quadrant that <code>(rot, l−rot)</code> with <code>0 ≤ rot &lt; l</code> covers.
+  The other three corners would need side vectors in the other three quadrants, which the generator never produces.
+</p>
+<div class="panel row">
+  <div><svg id="uniqSvg"></svg></div>
+  <div>
+    <p style="margin-top:0">One square, its four corners, and the side vector <b>u</b> each corner would need (the next corner going clockwise on screen):</p>
+    <table class="t" id="uniqTable"></table>
+    <p class="muted" style="font-size:.9rem">Only the top-most corner gets a vector with <code>down ≥ 0</code> and <code>right ≥ 1</code>, so the square is counted exactly once.</p>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2>5. <code>findSqrs</code>: test every candidate for one anchor</h2>
+<pre>findSqrs nrows ncols locs (r,c) =
+  foldr (+) 0
+    . fmap (fromEnum . all (==True) . fmap ((flip M.member) locs))
+    $ part2 nrows ncols r c</pre>
+<p>
+  For each candidate triple: <code>fmap (flip M.member locs)</code> → three Bools; <code>all (==True)</code> → are they all trees?;
+  <code>fromEnum</code> → 1 or 0; then the <code>foldr (+) 0</code> sums them. (Shorter equivalent:
+  <code>length . filter (all (`M.member` locs))</code>.)
+</p>
+<p><b>Click any tree</b> to make it the anchor. Every found square anchored there is drawn; step through candidates to see the hit/miss checks.</p>
+<div class="panel">
+  <div class="controls">
+    <label>map <select id="mapSel"></select></label>
+    <label>candidate <input type="range" id="candIdx" min="0" max="0" value="0" style="width:220px"><span class="val" id="candIdxV"></span></label>
+    <label><input type="checkbox" id="onlyHits"> only show hits</label>
+  </div>
+  <div class="row">
+    <div><svg id="findSvg"></svg></div>
+    <div>
+      <div id="candInfo"></div>
+      <div id="candList"></div>
+    </div>
+  </div>
+  <div class="legend">
+    <span><span class="sw" style="background:var(--anchor)"></span>anchor (r,c)</span>
+    <span><span class="sw" style="background:var(--hit)"></span>corner is a tree</span>
+    <span><span class="sw" style="background:var(--miss)"></span>corner missing / off-grid</span>
+    <span class="muted">dashed cells = outside the map (never in the Set). Untick “only show hits” to scrub through misses.</span>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2>6. <code>solve</code>: sum over all trees</h2>
+<pre>solve input = show . foldr (+) 0 . fmap (findSqrs nrows ncols locs) $ M.toList locs</pre>
+<p>
+  Every tree takes a turn as the anchor; the per-tree counts are added up. Each cell below shows how many squares have that tree as
+  their top-most corner. The total is the answer (values computed live in this page with a JS port of <code>part2</code>,
+  and they match <code>runghc day3.hs &lt; sampleN</code>).
+</p>
+<div class="smalls" id="heatmaps" style="grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));"></div>
+
+<!-- ============================================================ -->
+<h2>7. Why it's slow, and where to prune</h2>
+<p>
+  For each tree, <code>part2</code> generates <code>Σ<sub>l=1..R+C</sub> l = (R+C)(R+C+1)/2</code> candidates regardless of position.
+  For the 141×141 input that's <b>39,903</b> candidates × <b>1,479</b> trees ≈ <b>59 million</b> candidates, each doing up to three set lookups.
+  Most of them have corners off the grid.
+</p>
+<div class="panel row">
+  <div><svg id="pruneSvg"></svg></div>
+  <div>
+    <p style="margin-top:0">Since P0 is the top-most corner, all corners lie inside the grid only if:</p>
+    <pre style="margin:0">P3 row:  r + l         ≤ nrows − 1   ⇒ l ≤ nrows − 1 − r
+P1 col:  c − rot       ≥ 0           ⇒ rot ≤ c
+P2 col:  c + l − rot   ≤ ncols − 1   ⇒ rot ≥ l − (ncols−1−c)</pre>
+    <p>In the generator:</p>
+<pre style="margin:0">  | l   &lt;- [1 .. nrows-1-r]
+  , rot &lt;- [max 0 (l-(ncols-1-c)) .. min (l-1) c] ]</pre>
+    <p class="muted" style="font-size:.9rem">
+      Off-grid corners can never be trees, so these bounds drop only guaranteed misses.
+      Another big win: check corners lazily — <code>all</code> already short-circuits, so put the most likely-to-fail corner first.
+      A different approach altogether is to loop over <i>pairs</i> of trees (P0, P2), derive P1 and P3, and look them up: O(trees²) ≈ 2.2M pairs.
+    </p>
+  </div>
+</div>
+
+</main>
+
+<script>
+// ---------------------------------------------------------------- data
+const SAMPLES = {
+  sample1: [".##..", ".##.#", ".....", "#.##.", "..##."],
+  sample2: ["#.#.#", ".....", "#.#.#", ".....", "#.#.#"],
+  sample3: ["#####", "#####", "#####", "#####", "#####"],
+  sample4: [".#...", "....#", ".....", "#....", "...#."],
+  sample5: ["#.###", ".##.#", "##.##", ".#.#.", ".##.#"],
+  sample6: Array(7).fill("#######"),
+  "puzzle: 6 squares": ["..#....", "....#..", ".#....#", "...#...", "#....#.", "..#....", "....#.."],
+  "puzzle: 7×7 lattice": ["#..#..#", ".......", ".......", "#..#..#", ".......", ".......", "#..#..#"],
+};
+const EXPECTED = { sample1: 3, sample2: 6, sample3: 50, sample4: 1, sample5: 5, sample6: 196 };
+
+// ---------------------------------------------------------------- port of day3.hs
+const key = (r, c) => r + "," + c;
+function treeLocs(grid) {
+  const s = new Set();
+  grid.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "#") s.add(key(r, c)); }));
+  return s;
+}
+function part2(nrows, ncols, r, c) {
+  const out = [];
+  for (let l = 1; l <= ncols + nrows; l++)
+    for (let rot = 0; rot < l; rot++)
+      out.push({ l, rot, pts: [[r + (l - rot), c - rot], [r + rot, c + (l - rot)], [r + l, c + (l - 2 * rot)]] });
+  return out;
+}
+function findSqrs(nrows, ncols, locs, r, c) {
+  return part2(nrows, ncols, r, c).filter(k => k.pts.every(([a, b]) => locs.has(key(a, b))));
+}
+
+// ---------------------------------------------------------------- svg helpers
+const NS = "http://www.w3.org/2000/svg";
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function clear(svg) { while (svg.firstChild) svg.removeChild(svg.firstChild); }
+function arrowDefs(svg) {
+  const defs = el("defs", {}, svg);
+  for (const [id, col] of [["a-v2", css("--v2")], ["a-v1", css("--v1")], ["a-diag", css("--diag")], ["a-mut", css("--muted")]]) {
+    const m = el("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
+    el("path", { d: "M0,0 L10,5 L0,10 z", fill: col }, m);
+  }
+}
+// draw a grid of cells; returns cell->pixel mapping
+function drawGrid(svg, grid, cell, opts = {}) {
+  const R = grid.length, C = grid[0].length, pad = opts.pad ?? 22;
+  svg.setAttribute("viewBox", `0 0 ${pad + C * cell + 6} ${pad + R * cell + 6}`);
+  svg.setAttribute("width", pad + C * cell + 6);
+  const cx = c => pad + c * cell + cell / 2, cy = r => pad + r * cell + cell / 2;
+  if (opts.labels !== false) {
+    for (let c = 0; c < C; c++) el("text", { x: cx(c), y: pad - 7, "text-anchor": "middle", "font-size": 10, fill: css("--muted") }, svg).textContent = c;
+    for (let r = 0; r < R; r++) el("text", { x: pad - 7, y: cy(r) + 3, "text-anchor": "end", "font-size": 10, fill: css("--muted") }, svg).textContent = r;
+  }
+  const cells = [];
+  grid.forEach((row, r) => [...row].forEach((ch, c) => {
+    const rect = el("rect", { x: pad + c * cell + 1, y: pad + r * cell + 1, width: cell - 2, height: cell - 2, rx: 3,
+      fill: ch === "#" ? css("--tree") : css("--ground"), "fill-opacity": ch === "#" ? (opts.treeOpacity ?? 0.85) : 1 }, svg);
+    cells.push({ r, c, rect, tree: ch === "#" });
+  }));
+  return { cx, cy, cells, pad, cell };
+}
+function square(svg, g, P0, k, color, width = 2, dash) {
+  const pts = [P0, k.pts[1], k.pts[2], k.pts[0]];
+  el("polygon", { points: pts.map(([r, c]) => `${g.cx(c)},${g.cy(r)}`).join(" "), fill: color, "fill-opacity": 0.08,
+    stroke: color, "stroke-width": width, "stroke-dasharray": dash || "", "stroke-linejoin": "round" }, svg);
+}
+function dot(svg, g, [r, c], color, rad = 5) { return el("circle", { cx: g.cx(c), cy: g.cy(r), r: rad, fill: color, stroke: "#0008", "stroke-width": 1 }, svg); }
+function line(svg, g, [r1, c1], [r2, c2], color, marker, w = 2.5, dash) {
+  el("line", { x1: g.cx(c1), y1: g.cy(r1), x2: g.cx(c2), y2: g.cy(r2), stroke: color, "stroke-width": w,
+    "marker-end": marker ? `url(#${marker})` : "", "stroke-dasharray": dash || "" }, svg);
+}
+const blank = (R, C) => Array(R).fill(".".repeat(C));
+
+// ---------------------------------------------------------------- 1. parse
+(function () {
+  const g = SAMPLES.sample5, svg = document.getElementById("parseGrid");
+  const G = drawGrid(svg, g, 34);
+  G.cells.forEach(({ r, c, tree }) => {
+    el("text", { x: G.cx(c), y: G.cy(r) + 4, "text-anchor": "middle", "font-size": tree ? 9 : 14,
+      fill: tree ? "#0b1a10" : css("--muted") }, svg).textContent = tree ? `${r},${c}` : ".";
+  });
+  const locs = [...treeLocs(g)].map(s => "(" + s + ")");
+  let lines = "fromList\n  [ ";
+  for (let i = 0; i < locs.length; i++) lines += locs[i] + (i < locs.length - 1 ? (i % 5 === 4 ? "\n  , " : ", ") : "\n  ]");
+  document.getElementById("parseSet").textContent = lines;
+})();
+
+// ---------------------------------------------------------------- 2. part1 small multiples
+(function () {
+  const host = document.getElementById("p1smalls");
+  for (const l of [1, 2, 3, 4]) {
+    const fig = document.createElement("figure"), svg = el("svg");
+    fig.appendChild(svg); host.appendChild(fig);
+    arrowDefs(svg);
+    const G = drawGrid(svg, blank(6, 6), 24, { labels: false, pad: 4 });
+    const P0 = [0, 0] .map((v, i) => v + 1);
+    const k = { pts: [[P0[0] + l, P0[1]], [P0[0], P0[1] + l], [P0[0] + l, P0[1] + l]] };
+    square(svg, G, P0, k, css("--v2"));
+    dot(svg, G, P0, css("--anchor"), 6);
+    k.pts.forEach(p => dot(svg, G, p, css("--ink"), 4));
+    const cap = document.createElement("figcaption"); cap.textContent = `l = ${l}`; fig.appendChild(cap);
+  }
+})();
+
+// ---------------------------------------------------------------- 3. generator explorer
+(function () {
+  const sl = document.getElementById("gl"), sr = document.getElementById("grot"), svg = document.getElementById("genSvg");
+  const N = 15, A = [3, 7];
+  function render() {
+    const l = +sl.value; sr.max = l - 1; if (+sr.value > l - 1) sr.value = l - 1;
+    const rot = +sr.value, r = A[0], c = A[1];
+    document.getElementById("glv").textContent = l; document.getElementById("grotv").textContent = rot;
+    clear(svg); arrowDefs(svg);
+    const G = drawGrid(svg, blank(N, N), 24);
+    const P1 = [r + (l - rot), c - rot], P2 = [r + rot, c + (l - rot)], P3 = [r + l, c + (l - 2 * rot)];
+    square(svg, G, A, { pts: [P1, P2, P3] }, css("--muted"), 1, "4 3");
+    line(svg, G, A, P3, css("--diag"), "a-diag", 2, "6 4");
+    line(svg, G, A, P2, css("--v2"), "a-v2");
+    line(svg, G, A, P1, css("--v1"), "a-v1");
+    // manhattan staircase for u
+    el("path", { d: `M${G.cx(c)},${G.cy(r)} V${G.cy(r + rot)} H${G.cx(c + l - rot)}`, fill: "none", stroke: css("--v2"), "stroke-opacity": .35, "stroke-width": 6 }, svg);
+    el("path", { d: `M${G.cx(c)},${G.cy(r)} V${G.cy(r + l - rot)} H${G.cx(c - rot)}`, fill: "none", stroke: css("--v1"), "stroke-opacity": .35, "stroke-width": 6 }, svg);
+    dot(svg, G, A, css("--anchor"), 7);
+    for (const [p, name, col] of [[P1, "P1", css("--v1")], [P2, "P2", css("--v2")], [P3, "P3", css("--diag")]]) {
+      dot(svg, G, p, col, 6);
+      el("text", { x: G.cx(p[1]) + 9, y: G.cy(p[0]) - 7, "font-size": 12, fill: col, "font-weight": 700 }, svg).textContent = name;
+    }
+    el("text", { x: G.cx(c) + 9, y: G.cy(r) - 8, "font-size": 12, fill: css("--anchor"), "font-weight": 700 }, svg).textContent = "P0";
+    document.getElementById("genTable").innerHTML = `
+      <tr><th>corner</th><th>formula</th><th>value</th><th>offset</th></tr>
+      <tr><td style="color:var(--anchor)">P0</td><td>(r, c)</td><td>(${r},${c})</td><td>(0,0)</td></tr>
+      <tr><td style="color:var(--v1)">P1</td><td>(r+(l−rot), c−rot)</td><td>(${P1})</td><td>(${l - rot},${-rot})</td></tr>
+      <tr><td style="color:var(--v2)">P2</td><td>(r+rot, c+(l−rot))</td><td>(${P2})</td><td>(${rot},${l - rot})</td></tr>
+      <tr><td style="color:var(--diag)">P3</td><td>(r+l, c+(l−2·rot))</td><td>(${P3})</td><td>(${l},${l - 2 * rot})</td></tr>
+      <tr><td colspan="4" style="text-align:left;color:var(--muted)">taxicab |P2−P0| = |P1−P0| = ${l}; true side = √(${rot}²+${l - rot}²) = ${Math.hypot(rot, l - rot).toFixed(2)}</td></tr>`;
+  }
+  sl.oninput = sr.oninput = render; render();
+})();
+
+// ---------------------------------------------------------------- 4b. fan of l=4
+(function () {
+  const host = document.getElementById("fan"), l = 4;
+  for (let rot = 0; rot < l; rot++) {
+    const fig = document.createElement("figure"), svg = el("svg");
+    fig.appendChild(svg); host.appendChild(fig); arrowDefs(svg);
+    const G = drawGrid(svg, blank(9, 9), 18, { labels: false, pad: 4 });
+    const A = [0, 4], [r, c] = A;
+    const k = { pts: [[r + (l - rot), c - rot], [r + rot, c + (l - rot)], [r + l, c + (l - 2 * rot)]] };
+    square(svg, G, A, k, css("--muted"), 1);
+    line(svg, G, A, k.pts[1], css("--v2"), "a-v2", 2.5);
+    line(svg, G, A, k.pts[0], css("--v1"), "a-v1", 2.5);
+    dot(svg, G, A, css("--anchor"), 5);
+    dot(svg, G, k.pts[2], css("--diag"), 4);
+    const cap = document.createElement("figcaption"); cap.textContent = `l=4, rot=${rot}  u=(${rot},${l - rot})`; fig.appendChild(cap);
+  }
+  // ghost rot = l
+  const fig = document.createElement("figure"), svg = el("svg");
+  fig.appendChild(svg); host.appendChild(fig); arrowDefs(svg);
+  const G = drawGrid(svg, blank(9, 9), 18, { labels: false, pad: 4 });
+  const A = [0, 4];
+  square(svg, G, A, { pts: [[4, 0], [4, 4], [8, 0]] }, css("--miss"), 1, "4 3");
+  line(svg, G, A, [4, 4], css("--miss"), "a-mut", 2.5, "4 3");
+  dot(svg, G, A, css("--anchor"), 5);
+  const cap = document.createElement("figcaption"); cap.innerHTML = `rot=4 (excluded)<br>same shape as rot=0, other corner`; fig.appendChild(cap);
+})();
+
+// ---------------------------------------------------------------- 4c. uniqueness
+(function () {
+  const svg = document.getElementById("uniqSvg"); arrowDefs(svg);
+  const G = drawGrid(svg, blank(9, 9), 28);
+  // square with u=(1,3) from P0=(1,3)
+  const P0 = [1, 3], u = [1, 3], w = [3, -1];
+  const P2 = [P0[0] + u[0], P0[1] + u[1]], P3 = [P2[0] + w[0], P2[1] + w[1]], P1 = [P0[0] + w[0], P0[1] + w[1]];
+  // cycle on screen: P0 -> P2 -> P3 -> P1 -> P0 ; "next corner" vector
+  const cyc = [["P0", P0], ["P2", P2], ["P3", P3], ["P1", P1]];
+  el("polygon", { points: cyc.map(([, [r, c]]) => `${G.cx(c)},${G.cy(r)}`).join(" "), fill: css("--v2"), "fill-opacity": .07, stroke: "none" }, svg);
+  let rows = `<tr><th>corner</th><th>u = next − this</th><th>down≥0 & right≥1?</th></tr>`;
+  cyc.forEach(([name, p], i) => {
+    const q = cyc[(i + 1) % 4][1], d = [q[0] - p[0], q[1] - p[1]], ok = d[0] >= 0 && d[1] >= 1;
+    line(svg, G, p, q, ok ? css("--v2") : css("--muted"), ok ? "a-v2" : "a-mut", ok ? 3 : 1.5);
+    rows += `<tr><td>${name} (${p})</td><td>(${d})</td><td class="${ok ? "ok" : "bad"}">${ok ? "yes → counted here" : "no"}</td></tr>`;
+  });
+  cyc.forEach(([name, p], i) => {
+    dot(svg, G, p, i === 0 ? css("--anchor") : css("--ink"), 6);
+    el("text", { x: G.cx(p[1]) + 9, y: G.cy(p[0]) - 7, "font-size": 12, fill: i === 0 ? css("--anchor") : css("--ink") }, svg).textContent = name;
+  });
+  document.getElementById("uniqTable").innerHTML = rows;
+})();
+
+// ---------------------------------------------------------------- 5. findSqrs explorer
+(function () {
+  const sel = document.getElementById("mapSel"), idx = document.getElementById("candIdx"), only = document.getElementById("onlyHits");
+  const svg = document.getElementById("findSvg");
+  for (const k in SAMPLES) { const o = document.createElement("option"); o.value = o.textContent = k; sel.appendChild(o); }
+  sel.value = "sample5";
+  let anchor = null, cands = [];
+  function pickDefaultAnchor() {
+    const g = SAMPLES[sel.value], R = g.length, C = g[0].length, locs = treeLocs(g);
+    let best = null, bestN = -1;
+    for (const s of locs) { const [r, c] = s.split(",").map(Number); const n = findSqrs(R, C, locs, r, c).length; if (n > bestN) { bestN = n; best = [r, c]; } }
+    anchor = best;
+  }
+  function recompute() {
+    const g = SAMPLES[sel.value], R = g.length, C = g[0].length, locs = treeLocs(g);
+    const all = part2(R, C, anchor[0], anchor[1]).map(k => ({ ...k, hits: k.pts.map(([a, b]) => locs.has(key(a, b))) }));
+    all.forEach((k, i) => k.i = i);
+    cands = only.checked ? all.filter(k => k.hits.every(Boolean)) : all;
+    idx.max = Math.max(0, cands.length - 1); idx.value = 0;
+    const found = all.filter(k => k.hits.every(Boolean));
+    document.getElementById("candList").innerHTML =
+      `<p style="margin:8px 0 4px"><b>${found.length}</b> square(s) anchored at (${anchor}) out of <b>${all.length}</b> candidates ` +
+      `(l = 1…${R + C}).</p>` +
+      (found.length ? `<table class="t"><tr><th>#</th><th>l</th><th>rot</th><th>P1</th><th>P2</th><th>P3</th></tr>` +
+        found.map(k => `<tr><td>${k.i}</td><td>${k.l}</td><td>${k.rot}</td><td>(${k.pts[0]})</td><td>(${k.pts[1]})</td><td>(${k.pts[2]})</td></tr>`).join("") + `</table>` : "");
+    render();
+  }
+  function render() {
+    const g = SAMPLES[sel.value], R = g.length, C = g[0].length, locs = treeLocs(g);
+    clear(svg); arrowDefs(svg);
+    const pad = 22, M = 4, cell = 30;            // show a margin of off-grid cells
+    const big = blank(R + 2 * M, C + 2 * M).map((row, r) => [...row].map((ch, c) => {
+      const rr = r - M, cc = c - M; return rr >= 0 && rr < R && cc >= 0 && cc < C ? g[rr][cc] : " ";
+    }).join(""));
+    const G0 = drawGrid(svg, big, cell, { labels: false, pad });
+    G0.cells.forEach(({ r, c, rect }) => { if (big[r][c] === " ") { rect.setAttribute("fill", "transparent"); rect.setAttribute("stroke", css("--line")); rect.setAttribute("stroke-dasharray", "2 3"); } });
+    const G = { cx: c => G0.cx(c + M), cy: r => G0.cy(r + M) };
+    for (let c = 0; c < C; c++) el("text", { x: G.cx(c), y: G.cy(0) - cell / 2 - 6, "text-anchor": "middle", "font-size": 10, fill: css("--muted") }, svg).textContent = c;
+    for (let r = 0; r < R; r++) el("text", { x: G.cx(0) - cell / 2 - 6, y: G.cy(r) + 3, "text-anchor": "end", "font-size": 10, fill: css("--muted") }, svg).textContent = r;
+    el("rect", { x: G.cx(0) - cell / 2, y: G.cy(0) - cell / 2, width: C * cell, height: R * cell, fill: "none", stroke: css("--muted"), "stroke-dasharray": "3 3" }, svg);
+    // all found squares, faint
+    findSqrs(R, C, locs, anchor[0], anchor[1]).forEach(k => square(svg, G, anchor, k, css("--hit"), 1.2));
+    // current candidate
+    const k = cands[+idx.value];
+    document.getElementById("candIdxV").textContent = cands.length ? `${+idx.value + 1}/${cands.length}` : "0/0";
+    if (k) {
+      const ok = k.hits.every(Boolean);
+      square(svg, G, anchor, k, ok ? css("--hit") : css("--muted"), 2.5, ok ? "" : "5 4");
+      k.pts.forEach((p, j) => {
+        const vis = Math.abs(p[0] - (R / 2)) < R / 2 + M && Math.abs(p[1] - (C / 2)) < C / 2 + M;
+        if (vis) dot(svg, G, p, k.hits[j] ? css("--hit") : css("--miss"), 7);
+      });
+      document.getElementById("candInfo").innerHTML =
+        `<div>candidate <code>l=${k.l}, rot=${k.rot}</code> → ` +
+        k.pts.map((p, j) => `<span class="pill" style="background:${k.hits[j] ? "#1f3a28" : "#3a1f1f"}">(${p}) ${k.hits[j] ? "✓" : "✗"}</span>`).join(" ") +
+        ` → <code>fromEnum ${ok}</code> = <b>${ok ? 1 : 0}</b></div>`;
+    }
+    // clickable trees
+    for (const s of locs) {
+      const [r, c] = s.split(",").map(Number);
+      const isA = r === anchor[0] && c === anchor[1];
+      const h = el("rect", { x: G.cx(c) - cell / 2, y: G.cy(r) - cell / 2, width: cell, height: cell, fill: "transparent",
+        stroke: isA ? css("--anchor") : "none", "stroke-width": 3, rx: 4, style: "cursor:pointer" }, svg);
+      h.addEventListener("click", () => { anchor = [r, c]; recompute(); });
+    }
+    dot(svg, G, anchor, css("--anchor"), 6);
+  }
+  sel.onchange = () => { pickDefaultAnchor(); recompute(); };
+  only.onchange = recompute;
+  idx.oninput = render;
+  pickDefaultAnchor(); only.checked = true; recompute();
+})();
+
+// ---------------------------------------------------------------- 6. heatmaps
+(function () {
+  const host = document.getElementById("heatmaps");
+  for (const name in SAMPLES) {
+    const g = SAMPLES[name], R = g.length, C = g[0].length, locs = treeLocs(g);
+    const fig = document.createElement("figure"), svg = el("svg");
+    fig.appendChild(svg); host.appendChild(fig);
+    const G = drawGrid(svg, g, 26, { labels: false, pad: 4, treeOpacity: 0.35 });
+    let total = 0, max = 1;
+    const counts = G.cells.map(({ r, c, tree }) => tree ? findSqrs(R, C, locs, r, c).length : null);
+    counts.forEach(n => { if (n) max = Math.max(max, n); });
+    G.cells.forEach(({ r, c, tree, rect }, i) => {
+      if (!tree) return;
+      const n = counts[i]; total += n;
+      if (n) { rect.setAttribute("fill", css("--anchor")); rect.setAttribute("fill-opacity", 0.25 + 0.75 * n / max); }
+      el("text", { x: G.cx(c), y: G.cy(r) + 4, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: n ? "#1a1405" : "#0b1a1088" }, svg).textContent = n;
+    });
+    const cap = document.createElement("figcaption");
+    const exp = EXPECTED[name];
+    cap.innerHTML = `${name}: Σ = <b style="color:var(--ink)">${total}</b>` + (exp !== undefined ? ` <span class="${exp === total ? "ok" : "bad"}">(runghc: ${exp})</span>` : "");
+    fig.appendChild(cap);
+  }
+})();
+
+// ---------------------------------------------------------------- 7. pruning chart (real input totals)
+(function () {
+  const svg = document.getElementById("pruneSvg");
+  // totals over all 1,479 trees of the real 141x141 input (computed offline)
+  const bars = [["unpruned (current)", 59016537, css("--muted")], ["with bounds", 2618806, css("--v1")]];
+  const W = 400, H = 150, ml = 140, mr = 60, bh = 34, gap = 22, mt = 20;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W);
+  const max = bars[0][1];
+  el("text", { x: 0, y: 12, "font-size": 11, fill: css("--muted") }, svg).textContent = "candidates generated, whole input";
+  bars.forEach(([label, v, col], i) => {
+    const y = mt + 8 + i * (bh + gap), w = (W - ml - mr) * v / max;
+    el("text", { x: ml - 8, y: y + bh / 2 + 4, "text-anchor": "end", "font-size": 11, fill: css("--ink") }, svg).textContent = label;
+    el("rect", { x: ml, y, width: Math.max(w, 2), height: bh, rx: 3, fill: col }, svg);
+    el("text", { x: ml + w + 6, y: y + bh / 2 + 4, "font-size": 11, fill: css("--ink") }, svg).textContent = (v / 1e6).toFixed(1) + "M";
+  });
+  el("text", { x: ml, y: H - 4, "font-size": 11, fill: css("--v1") }, svg).textContent = "≈ 22× fewer candidates, same answer";
+})();
+</script>
+</body>
+</html>
